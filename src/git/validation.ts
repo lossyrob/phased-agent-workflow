@@ -1,4 +1,4 @@
-import { access, lstat, mkdir, readFile, realpath } from 'fs/promises';
+import { access, lstat, mkdir, readdir, readFile, realpath } from 'fs/promises';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import * as path from 'path';
@@ -46,6 +46,7 @@ export interface WorkflowContextExecutionMetadata {
   repositoryIdentity?: string;
   executionBinding?: string;
   targetBranch?: string;
+  isV2Format?: boolean;
 }
 
 export interface ValidateExecutionBindingOptions {
@@ -115,12 +116,28 @@ function readWorkflowContextValue(content: string, label: string): string | unde
   return match?.[1]?.trim();
 }
 
+function stripOptionalQuotes(value: string | undefined): string | undefined {
+  return value?.replace(/^(['"])(.*)\1$/, '$2').trim() || undefined;
+}
+
 export function parseWorkflowContextExecutionMetadata(content: string): WorkflowContextExecutionMetadata {
+  const isV2Format = /^## Configuration\s*$/m.test(content);
+  let executionMode = readWorkflowContextValue(content, 'Execution Mode');
+  let targetBranch = readWorkflowContextValue(content, 'Target Branch');
+
+  if (isV2Format) {
+    executionMode = executionMode
+      ?? stripOptionalQuotes(content.match(/^\s*execution_mode:\s*(.+)$/m)?.[1]?.trim());
+    targetBranch = targetBranch
+      ?? content.match(/^\s*-\s*Target branch:\s*(.+)$/m)?.[1]?.trim();
+  }
+
   return {
-    executionMode: readWorkflowContextValue(content, 'Execution Mode'),
+    executionMode,
     repositoryIdentity: readWorkflowContextValue(content, 'Repository Identity'),
     executionBinding: readWorkflowContextValue(content, 'Execution Binding'),
-    targetBranch: readWorkflowContextValue(content, 'Target Branch'),
+    targetBranch,
+    ...(isV2Format ? { isV2Format } : {}),
   };
 }
 
@@ -268,32 +285,63 @@ export async function validateExecutionBinding(
   const workflowContextContent = await readFile(options.workflowContextPath, 'utf-8');
   const metadata = parseWorkflowContextExecutionMetadata(workflowContextContent);
 
-  if (
-    metadata.executionMode !== 'worktree'
-    || !metadata.repositoryIdentity
-    || !metadata.executionBinding
-  ) {
-    throw new Error(
-      `Reusable worktree is half-initialized: ${options.workflowContextPath} is missing dedicated worktree execution metadata. Reopen the execution checkout and rerun initialization.`
-    );
+  if (metadata.isV2Format) {
+    if (metadata.executionMode !== 'worktree' || !metadata.targetBranch) {
+      throw new Error(
+        `Reusable worktree is half-initialized: ${options.workflowContextPath} is missing dedicated worktree execution metadata. Reopen the execution checkout and rerun initialization.`
+      );
+    }
+
+    if (metadata.repositoryIdentity && metadata.repositoryIdentity !== options.expectedRepositoryIdentity) {
+      throw new Error(
+        `Reusable worktree belongs to ${metadata.repositoryIdentity}, expected ${options.expectedRepositoryIdentity}.`
+      );
+    }
+
+    if (metadata.executionBinding && metadata.executionBinding !== options.expectedExecutionBinding) {
+      throw new Error(
+        `Reusable worktree is bound to ${metadata.executionBinding}, expected ${options.expectedExecutionBinding}.`
+      );
+    }
+  } else {
+    if (
+      metadata.executionMode !== 'worktree'
+      || !metadata.repositoryIdentity
+      || !metadata.executionBinding
+    ) {
+      throw new Error(
+        `Reusable worktree is half-initialized: ${options.workflowContextPath} is missing dedicated worktree execution metadata. Reopen the execution checkout and rerun initialization.`
+      );
+    }
+
+    if (metadata.repositoryIdentity !== options.expectedRepositoryIdentity) {
+      throw new Error(
+        `Reusable worktree belongs to ${metadata.repositoryIdentity}, expected ${options.expectedRepositoryIdentity}.`
+      );
+    }
+
+    if (metadata.executionBinding !== options.expectedExecutionBinding) {
+      throw new Error(
+        `Reusable worktree is bound to ${metadata.executionBinding}, expected ${options.expectedExecutionBinding}.`
+      );
+    }
+
+    if (!options.registeredExecutionPath) {
+      throw new Error(
+        `Execution binding is orphaned for ${options.expectedExecutionBinding}. Run 'git worktree list', reopen the original execution checkout, or reinitialize with a fresh worktree.`
+      );
+    }
   }
 
-  if (metadata.repositoryIdentity !== options.expectedRepositoryIdentity) {
-    throw new Error(
-      `Reusable worktree belongs to ${metadata.repositoryIdentity}, expected ${options.expectedRepositoryIdentity}.`
-    );
-  }
-
-  if (metadata.executionBinding !== options.expectedExecutionBinding) {
-    throw new Error(
-      `Reusable worktree is bound to ${metadata.executionBinding}, expected ${options.expectedExecutionBinding}.`
-    );
-  }
-
-  if (!options.registeredExecutionPath) {
-    throw new Error(
-      `Execution binding is orphaned for ${options.expectedExecutionBinding}. Run 'git worktree list', reopen the original execution checkout, or reinitialize with a fresh worktree.`
-    );
+  // v2 contexts carry no registry entry; ownership is verified via git worktree listing.
+  // Whenever a registry path is supplied it must still match.
+  if (options.registeredExecutionPath === undefined) {
+    if (metadata.targetBranch && metadata.targetBranch !== options.expectedTargetBranch) {
+      throw new Error(
+        `Reusable worktree must be on ${options.expectedTargetBranch}, found ${metadata.targetBranch}.`
+      );
+    }
+    return metadata;
   }
 
   let registeredExecutionPath: string;
@@ -570,13 +618,32 @@ export async function validateReusableWorktree(
     && options.expectedExecutionBinding
     && options.expectedWorkId
   ) {
-    const workflowContextPath = path.join(
+    let workflowContextPath = path.join(
       candidatePath,
       '.paw',
       'work',
       options.expectedWorkId,
       'WorkflowContext.md'
     );
+
+    if (!(await pathExists(workflowContextPath))) {
+      // v2 work ids may be derived from the task title rather than the branch name.
+      const workRoot = path.join(candidatePath, '.paw', 'work');
+      const entries = await readdir(workRoot).catch(() => [] as string[]);
+      for (const entry of entries) {
+        const candidateContextPath = path.join(workRoot, entry, 'WorkflowContext.md');
+        if (!(await pathExists(candidateContextPath))) {
+          continue;
+        }
+        const candidateMetadata = parseWorkflowContextExecutionMetadata(
+          await readFile(candidateContextPath, 'utf-8')
+        );
+        if (candidateMetadata.targetBranch === expectedBranch) {
+          workflowContextPath = candidateContextPath;
+          break;
+        }
+      }
+    }
 
     await validateExecutionBinding({
       workflowContextPath,

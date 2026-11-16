@@ -94,6 +94,35 @@ async function createExecutionContract(
   };
 }
 
+function buildV2WorkflowContext(targetBranch: string, executionMode: string = 'worktree'): string {
+  return [
+    '# WorkflowContext',
+    '',
+    '## Configuration',
+    '',
+    `- Target branch: ${targetBranch}`,
+    '- Work id: some-task-title',
+    '',
+    '```yaml',
+    `execution_mode: ${executionMode}`,
+    '```',
+    '',
+  ].join('\n');
+}
+
+async function writeV2WorkflowContext(
+  worktreeDir: string,
+  workId: string,
+  targetBranch: string,
+  executionMode: string = 'worktree'
+): Promise<string> {
+  const workflowContextDir = join(worktreeDir, '.paw', 'work', workId);
+  await mkdir(workflowContextDir, { recursive: true });
+  const workflowContextPath = join(workflowContextDir, 'WorkflowContext.md');
+  await writeFile(workflowContextPath, buildV2WorkflowContext(targetBranch, executionMode));
+  return workflowContextPath;
+}
+
 function buildReuseOptions(
   repoDir: string,
   worktreeDir: string,
@@ -736,6 +765,159 @@ suite('Git Validation Helpers', () => {
       );
     } finally {
       await rm(workflowContextDir, { recursive: true, force: true });
+    }
+  });
+
+  test('parseWorkflowContextExecutionMetadata reads v2 execution_mode and target branch', () => {
+    for (const modeLiteral of ['worktree', '"worktree"', "'worktree'"]) {
+      const metadata = parseWorkflowContextExecutionMetadata(
+        buildV2WorkflowContext('feature/test-worktree', modeLiteral)
+      );
+
+      assert.deepStrictEqual(metadata, {
+        executionMode: 'worktree',
+        repositoryIdentity: undefined,
+        executionBinding: undefined,
+        targetBranch: 'feature/test-worktree',
+        isV2Format: true,
+      });
+    }
+  });
+
+  test('validateExecutionBinding accepts v2 metadata without a registered execution path', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'paw-v2-binding-'));
+
+    try {
+      const workflowContextPath = await writeV2WorkflowContext(dir, 'some-task-title', 'feature/test-worktree');
+      const metadata = await validateExecutionBinding({
+        workflowContextPath,
+        expectedRepositoryIdentity: 'github.com/example/paw-test@abc123',
+        expectedExecutionBinding: 'worktree:test-worktree:feature/test-worktree',
+        expectedTargetBranch: 'feature/test-worktree',
+        registeredExecutionPath: undefined,
+        actualWorktreePath: dir,
+      });
+
+      assert.strictEqual(metadata.executionMode, 'worktree');
+      assert.strictEqual(metadata.targetBranch, 'feature/test-worktree');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('validateExecutionBinding rejects v2 metadata when a defined registered path differs', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'paw-v2-binding-'));
+    const otherDir = await mkdtemp(join(tmpdir(), 'paw-v2-binding-other-'));
+
+    try {
+      const workflowContextPath = await writeV2WorkflowContext(dir, 'some-task-title', 'feature/test-worktree');
+
+      await assert.rejects(
+        () => validateExecutionBinding({
+          workflowContextPath,
+          expectedRepositoryIdentity: 'github.com/example/paw-test@abc123',
+          expectedExecutionBinding: 'worktree:test-worktree:feature/test-worktree',
+          expectedTargetBranch: 'feature/test-worktree',
+          registeredExecutionPath: otherDir,
+          actualWorktreePath: dir,
+        }),
+        /cannot be proven/
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+      await rm(otherDir, { recursive: true, force: true });
+    }
+  });
+
+  test('validateExecutionBinding rejects v2 metadata with current-checkout execution mode', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'paw-v2-binding-'));
+
+    try {
+      const workflowContextPath = await writeV2WorkflowContext(
+        dir,
+        'some-task-title',
+        'feature/test-worktree',
+        'current-checkout'
+      );
+
+      await assert.rejects(
+        () => validateExecutionBinding({
+          workflowContextPath,
+          expectedRepositoryIdentity: 'github.com/example/paw-test@abc123',
+          expectedExecutionBinding: 'worktree:test-worktree:feature/test-worktree',
+          expectedTargetBranch: 'feature/test-worktree',
+          registeredExecutionPath: undefined,
+          actualWorktreePath: dir,
+        }),
+        /half-initialized/
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('validateReusableWorktree falls back to a v2 work id directory matching the target branch', async () => {
+    const repoDir = await createTempRepo();
+    const worktreeDir = `${repoDir}-feature`;
+    const targetBranch = 'feature/test-worktree';
+
+    try {
+      await createWorktree({
+        repositoryPath: repoDir,
+        worktreePath: worktreeDir,
+        targetBranch,
+      });
+      await writeV2WorkflowContext(worktreeDir, 'some-task-title', targetBranch);
+      execFileSync('git', ['add', '.paw'], { cwd: worktreeDir });
+      execFileSync('git', ['commit', '-m', 'Seed v2 workflow context'], { cwd: worktreeDir });
+
+      const reusablePath = await validateReusableWorktree({
+        repositoryPath: repoDir,
+        worktreePath: worktreeDir,
+        expectedTargetBranch: targetBranch,
+        expectedRepositoryIdentity: await deriveRepositoryIdentity(repoDir),
+        expectedExecutionBinding: deriveExecutionBinding(deriveWorkId(targetBranch), targetBranch),
+        expectedWorkId: deriveWorkId(targetBranch),
+        registeredExecutionPath: undefined,
+      });
+
+      assert.strictEqual(await realpath(reusablePath), await realpath(worktreeDir));
+    } finally {
+      await rm(repoDir, { recursive: true, force: true });
+      await rm(worktreeDir, { recursive: true, force: true });
+    }
+  });
+
+  test('validateReusableWorktree rejects when no work id directory matches the target branch', async () => {
+    const repoDir = await createTempRepo();
+    const worktreeDir = `${repoDir}-feature`;
+    const targetBranch = 'feature/test-worktree';
+
+    try {
+      await createWorktree({
+        repositoryPath: repoDir,
+        worktreePath: worktreeDir,
+        targetBranch,
+      });
+      await writeV2WorkflowContext(worktreeDir, 'some-task-title', 'feature/unrelated');
+      execFileSync('git', ['add', '.paw'], { cwd: worktreeDir });
+      execFileSync('git', ['commit', '-m', 'Seed v2 workflow context'], { cwd: worktreeDir });
+
+      await assert.rejects(
+        async () => validateReusableWorktree({
+          repositoryPath: repoDir,
+          worktreePath: worktreeDir,
+          expectedTargetBranch: targetBranch,
+          expectedRepositoryIdentity: await deriveRepositoryIdentity(repoDir),
+          expectedExecutionBinding: deriveExecutionBinding(deriveWorkId(targetBranch), targetBranch),
+          expectedWorkId: deriveWorkId(targetBranch),
+          registeredExecutionPath: undefined,
+        }),
+        /half-initialized/
+      );
+    } finally {
+      await rm(repoDir, { recursive: true, force: true });
+      await rm(worktreeDir, { recursive: true, force: true });
     }
   });
 

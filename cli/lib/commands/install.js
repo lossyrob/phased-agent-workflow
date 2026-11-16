@@ -32,9 +32,15 @@ function copyDirectory(srcDir, destDir, fileList) {
 
 function removeEmptyDirs(dir, stopAt) {
   if (!existsSync(dir) || resolve(dir) === resolve(stopAt)) return;
-  if (readdirSync(dir).length === 0) {
-    rmdirSync(dir);
-    removeEmptyDirs(dirname(dir), stopAt);
+  // Best effort: a transient handle on Windows (EBUSY/EPERM/ENOTEMPTY) must not abort an
+  // install that has already changed files and still has to write its manifest.
+  try {
+    if (readdirSync(dir).length === 0) {
+      rmdirSync(dir);
+      removeEmptyDirs(dirname(dir), stopAt);
+    }
+  } catch {
+    // leave the directory in place
   }
 }
 

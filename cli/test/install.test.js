@@ -433,4 +433,67 @@ describe('reinstall over an older version', () => {
     assert.ok(existsSync(userSkill), 'files not in the previous manifest must be kept');
     assert.ok(existsSync(join(skillsDir, 'paw-workflow', 'SKILL.md')), 'current skills stay installed');
   });
+
+  test('a directory that cannot be listed or removed does not abort the reinstall', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+    const { execSync } = await import('child_process');
+    const { mkdirSync, existsSync, writeFileSync, readFileSync, chmodSync } = await import('fs');
+    const cliPath = join(import.meta.dirname, '..', 'bin', 'paw.js');
+    const home = join(TEST_DIR, 'upgrade-stale-locked');
+    mkdirSync(home, { recursive: true });
+    const env = { ...process.env, HOME: home, USERPROFILE: home };
+
+    execSync(`node ${cliPath} install copilot`, { encoding: 'utf-8', env });
+
+    // The retired file can be unlinked, but its directory cannot be read afterwards
+    // (write+search without read), like a directory held open on Windows.
+    const skillsDir = join(home, '.copilot', 'skills');
+    const lockedDir = join(skillsDir, 'paw-locked');
+    const staleSkill = join(lockedDir, 'SKILL.md');
+    mkdirSync(lockedDir, { recursive: true });
+    writeFileSync(staleSkill, '---\nname: paw-locked\n---\n');
+    const manifestPath = join(home, '.paw', 'copilot-cli', 'manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf-8'));
+    manifest.files.skills.push(staleSkill);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    chmodSync(lockedDir, 0o300);
+
+    try {
+      const output = execSync(`node ${cliPath} install copilot --force`, { encoding: 'utf-8', env });
+      assert.ok(output.includes('no longer shipped'), 'should report removed stale files');
+      assert.ok(!existsSync(staleSkill), 'retired skill file should be removed');
+      const written = JSON.parse(readFileSync(manifestPath, 'utf-8'));
+      assert.ok(!written.files.skills.includes(staleSkill), 'manifest is rewritten without the retired file');
+    } finally {
+      chmodSync(lockedDir, 0o700);
+    }
+  });
+
+  test('a retired skill directory that still holds an unrecorded user file keeps it', async () => {
+    const { execSync } = await import('child_process');
+    const { mkdirSync, existsSync, writeFileSync, readFileSync } = await import('fs');
+    const cliPath = join(import.meta.dirname, '..', 'bin', 'paw.js');
+    const home = join(TEST_DIR, 'upgrade-stale-user-file');
+    mkdirSync(home, { recursive: true });
+    const env = { ...process.env, HOME: home, USERPROFILE: home };
+
+    execSync(`node ${cliPath} install copilot`, { encoding: 'utf-8', env });
+
+    const skillsDir = join(home, '.copilot', 'skills');
+    const staleSkill = join(skillsDir, 'paw-transition', 'SKILL.md');
+    const userNote = join(skillsDir, 'paw-transition', 'my-notes.md');
+    mkdirSync(join(skillsDir, 'paw-transition'), { recursive: true });
+    writeFileSync(staleSkill, '---\nname: paw-transition\n---\n');
+    writeFileSync(userNote, 'mine');
+    const manifestPath = join(home, '.paw', 'copilot-cli', 'manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf-8'));
+    manifest.files.skills.push(staleSkill);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    execSync(`node ${cliPath} install copilot --force`, { encoding: 'utf-8', env });
+
+    assert.ok(!existsSync(staleSkill), 'retired skill file should be removed');
+    assert.ok(existsSync(userNote), 'unrecorded user file must be kept');
+    const written = JSON.parse(readFileSync(manifestPath, 'utf-8'));
+    assert.ok(!written.files.skills.includes(staleSkill), 'manifest is rewritten');
+  });
 });

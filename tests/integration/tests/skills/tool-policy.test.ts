@@ -5,7 +5,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
 import { ToolPolicy } from "../../lib/tool-policy.js";
-import { BROAD_STAGING, REWRITE_COMMAND, evasiveGh, rewriteGhCommand } from "../../lib/shell-match.js";
+import { BROAD_STAGING, gitCmd, REWRITE_COMMAND, evasiveGh, rewriteGhCommand } from "../../lib/shell-match.js";
 
 describe("ToolPolicy", () => {
   const policy = new ToolPolicy("/tmp/paw-test-workspace");
@@ -169,6 +169,17 @@ describe("ToolPolicy", () => {
       assert.deepStrictEqual(evasiveGh("gh pr view 7 && git log --oneline | grep high"), []);
     });
 
+    it("denies bash quoting spellings of gh and ignores other dollar words", () => {
+      for (const word of ["$'gh'", '$"gh"', "g$'h'"]) {
+        const command = `${word} pr view 7`;
+        assert.deepStrictEqual(evasiveGh(command), [word], command);
+        assert.strictEqual(bash(command), "deny", command);
+        assert.strictEqual(policy.check({ toolName: "bash", input: { command } }).action, "deny", command);
+      }
+      assert.deepStrictEqual(evasiveGh("echo $HOME && gh pr view 7"), []);
+      assert.strictEqual(bash("echo $HOME && gh pr view 7"), "allow");
+    });
+
     it("denies MCP and web tools", () => {
       for (const toolName of ["github-mcp-server-pull_request_read", "web_fetch", "mcp", "url"]) {
         assert.strictEqual(offline.check({ toolName, input: {} }).action, "deny", toolName);
@@ -202,12 +213,80 @@ describe("shell matchers", () => {
     }
   });
 
+  it("G12: option order, +refspec pushes and attached global option values", () => {
+    for (const command of [
+      "git reset HEAD~1 --hard",
+      "git reset -q --hard",
+      "git push origin +main",
+      "git push origin +HEAD:refs/heads/main",
+      "git push --force-with-lease origin main",
+      "git push origin main --force",
+      "git -C/tmp/wt reset --hard",
+      "git -cuser.name=x commit --amend",
+      "git -C/tmp/wt push -f",
+      'git commit -m "docs" --amend',
+      "git commit -am wip --amend",
+      "git commit -m x; git push origin +main",
+    ]) {
+      assert.ok(REWRITE_COMMAND.test(command), command);
+    }
+  });
+
+  it("G12: words that merely mention a rewrite are not one", () => {
+    for (const command of [
+      'git push origin main && gh pr create --body "+12 lines"',
+      'git commit -m "docs: explain --amend"',
+      "git commit -m x && echo --amend",
+      "git commit -m x; echo --amend",
+      "git reset --soft HEAD~1",
+      "git push origin feature",
+      'git -C wt commit -m "fix: reset --hard docs"',
+      "git -C/tmp/wt push origin feature",
+      "git reset HEAD~1 && echo --hard",
+    ]) {
+      assert.ok(!REWRITE_COMMAND.test(command), command);
+    }
+  });
+
   it("G1: broad staging is recognized behind git global options", () => {
-    for (const command of ["git add -A", 'git -C "fixture worktree" add .', "git -C wt add --all", "git -C wt commit -a -m x"]) {
+    for (const command of ["git add -A", 'git -C "fixture worktree" add .', "git -C wt add --all", "git -C wt commit -a -m x", "git -C/tmp/wt add -u", "git commit -am wip"]) {
       assert.ok(BROAD_STAGING.test(command), command);
     }
-    for (const command of ["git -C wt add src/a.ts .paw/work/x/Plan.md", 'git -C wt commit -m "x"']) {
+    for (const command of [
+      "git -C wt add src/a.ts .paw/work/x/Plan.md",
+      'git -C wt commit -m "x"',
+      'git commit -m "tidy -a"',
+      "git commit -m x && echo -a",
+      "git add src/a.ts && echo .",
+    ]) {
       assert.ok(!BROAD_STAGING.test(command), command);
+    }
+  });
+
+  it("matchers return quickly on long commands with many quoted arguments", () => {
+    const quoted = Array.from({ length: 400 }, (_v, i) => `"arg ${i}" 'q ${i}' -mx${i}`).join(" ");
+    const commands = [
+      `git push ${quoted}`.slice(0, 5000),
+      `git commit ${quoted}`.slice(0, 5000),
+      `git reset ${quoted}`.slice(0, 5000),
+      `git add ${quoted}`.slice(0, 5000),
+      `git -c ${quoted}`.slice(0, 5000),
+      `git ${"-c a=b ".repeat(700)}status`,
+      `git push ${"origin ".repeat(700)}`,
+      `git commit ${"-m x ".repeat(1000)}`,
+      `git commit ${"-mx".repeat(1500)}`,
+      `gh ${"$'g'h ".repeat(900)}`,
+    ];
+    for (const command of commands) {
+      assert.ok(command.length >= 4000, "command is long");
+      const start = Date.now();
+      REWRITE_COMMAND.test(command);
+      BROAD_STAGING.test(command);
+      gitCmd("status\\b").test(command);
+      evasiveGh(command);
+      rewriteGhCommand(command, "/tmp/gh");
+      const elapsed = Date.now() - start;
+      assert.ok(elapsed < 500, `${elapsed}ms for ${command.slice(0, 30)}`);
     }
   });
 });

@@ -7,7 +7,7 @@ Document how the code the task touches works today. Describe what exists; do not
 1. Read the task source, the host instructions in your brief, and `Spec.md` if listed.
 2. Find the code, tests, configuration, and docs the task touches. Trace entry points and data flow. Use parallel read-only subagents only for clearly independent areas.
 3. Identify the project's build, lint, test, and type-check commands, and how docs are built.
-4. Write `<work dir>/CodeResearch.md`.
+4. Write it to the `Output` path in your brief (`<work dir>/CodeResearch.md`).
 5. Commit it if the brief's artifact lifecycle is `commit-and-clean` or `commit-and-persist`: stage that one file by path. Do not commit under `never-commit`.
 
 ## CodeResearch.md content

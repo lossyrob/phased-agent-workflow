@@ -70,7 +70,7 @@ Continue a v1 work item as you would any other: ask the PAW agent to continue it
 
 1. PAW recognises a v1 `WorkflowContext.md` (no `## Configuration` block), switches to the target branch, and converts the file once to the v2 format, using the table above. `Review Policy` or `Handoff Mode` becomes `plan_checkpoint: off` for `final-pr-only`, `never` and `auto`, and `on` otherwise. `Workflow Mode: custom` turns on `spec` or dedicated `research` only if `Spec.md` or `CodeResearch.md` exists. Shaping is off. The preset is recorded as `none (v1)`.
 2. It commits the converted file per the artifact lifecycle and tells you the mapped configuration, that the run ends in one PR, and which settings were dropped.
-3. It rebuilds the todo graph and closes todos only where evidence exists now. The plan is used as it is: `ImplementationPlan.md` (its `## Phase N:` sections are the units) or PAW Lite's `Plan.md`. Unchecked `## Phase Candidates` items become candidate todos.
+3. It rebuilds the todo graph and closes todos only where evidence exists now. The plan's content is used as it is, with its `## Phase N:` sections as the units. PAW Lite's `Plan.md` is renamed to `ImplementationPlan.md`, unchanged, so that every activity reads one plan path. Unchecked `## Phase Candidates` items become candidate todos.
 
 PAW stops and asks before continuing when a v1 field has a value it cannot map, or when work on `<target>_plan`, `<target>_phase*` or `<target>_docs` branches is not on the target branch, or PRs from those branches are open. It lists them and does not merge, close or reuse them without your decision.
 

@@ -95,7 +95,7 @@ Each node carries what the host needs when it gets there, so obligations do not 
 
 | Event | Graph change |
 |-------|--------------|
-| Review returns findings | Add `revise:<target>` blocked-by the review; re-review per provider settings |
+| Review returns `must-fix`, `should-fix` or `needs-decision` findings | The review node closes on its evidence files. Add `revise:<target>` blocked by the review; every node the review blocks also waits on `revise:<target>`, which closes when the findings are resolved, re-review included |
 | Subagent returns `blocked` or `needs-decision` | Node stays open; host resolves or asks the user |
 | Subagent returns candidates | Add `candidate:<slug>`; `final-pr` is blocked by it until resolved |
 | User changes configuration | Host adds or cancels nodes and says so |
@@ -117,7 +117,7 @@ What the host sends when it starts an activity.
 | Intent | What the task is for, in the host's words |
 | Host instructions | Project and user rules that apply to the activity. Subagents do not inherit them; see [probe results](runtime-capabilities.md#probe-results) |
 | Task source | Issue or work item link, or the prompt text |
-| Work context | Work directory, target branch, execution checkout |
+| Work context | Work directory, target branch, base branch, execution checkout, resolved artifact lifecycle |
 | Inputs | Paths of the artifacts to read |
 | Constraints | Scope limits, decisions already made, things not to change |
 | Done when | Observable completion criteria |
@@ -220,10 +220,11 @@ The field reference, preset lookup and `WorkflowContext.md` format live in the s
 
 Provider behaviour as implemented:
 
-- `multi-model`: the host starts one `review` subagent per model (per-call `model`), each writing `REVIEW-<model>.md`; a further `review` subagent with target `synthesis` writes `REVIEW-SYNTHESIS.md`.
+- `multi-model`: the host starts one `review` subagent per model (per-call `model`), each writing `REVIEW-<model>.md`; a further `review` subagent with target `synthesis` writes `REVIEW-SYNTHESIS.md`. Synthesis does not run a new review, but where reviewers disagree on a finding or its severity it reads the cited code or plan and sets the severity the evidence supports; otherwise the highest severity stands.
 - `society-of-thought`: the host loads `paw-sot` and runs it with `interactive: false`; moderator mode is not used.
 - Re-review after a `must-fix`: `single-model` runs again; `multi-model` and `society-of-thought` get one `review` subagent with target `recheck` against the synthesis (`REVIEW-RECHECK.md`) instead of a second full fan-out.
-- Several `planning.models`: one plan subagent per model writes `ImplementationPlan-<model>.md`; the first one merges them into `ImplementationPlan.md` and takes all revisions.
+- `planning.models`: every entry is passed as the `model` of its plan subagent, including a single entry. The brief's `Output` field names the file each planner writes. With several models, each writes `ImplementationPlan-<model>.md`; the first one merges them into `ImplementationPlan.md` and takes all revisions.
+- Validation evidence: an `implement` return names the commit its validation passed on. The host lists that evidence in final and unit review briefs; a reviewer reuses it for the commit under review and runs commands only when none is listed for that commit or to check a specific concern. The final PR pre-flight still runs the project's commands on the final HEAD.
 
 ### Removed fields
 
@@ -276,7 +277,7 @@ A new session that continues a work item finds `WorkflowContext.md` in the check
 
 ### Rewind
 
-The user asks to go back or to change accepted work. The host previews the target node, the nodes it will reopen (the target and everything downstream) and how existing commits will be superseded, and changes nothing until the user confirms (G11). It then sets those nodes to `pending` (never deleting one), revises the target through its activity with a revision packet, and redoes affected units with new commits on top (or `git revert`). History is never rewritten and an existing PR is updated, not duplicated (G9, G12). A reopened node whose output the change does not affect closes again on its existing evidence.
+The user asks to go back or to change accepted work. The host previews the target node, the nodes it will reopen (the target and everything downstream) and how existing commits will be superseded, and changes nothing until the user confirms (G11). The confirmation is deliberate and unconditional: it applies even when the user asked for the change in so many words, because the preview is where they see which accepted work and commits the change reopens or supersedes. It then sets those nodes to `pending` (never deleting one), revises the target through its activity with a revision packet, and redoes affected units with new commits on top (or `git revert`). History is never rewritten and an existing PR is updated, not duplicated (G9, G12). A reopened node whose output the change does not affect closes again on its existing evidence.
 
 Departures from the earlier draft and from v1:
 

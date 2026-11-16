@@ -10,6 +10,8 @@ Run the provider named in the review todo. Launch every reviewer yourself; never
 
 Before the first review, create `<work dir>/reviews/.gitignore` containing `*`. Never stage it.
 
+For `final` and `unit` targets, list in each reviewer's `Inputs` the validation commands that passed and the commit they ran on, from the `implement` returns you verified.
+
 ## single-model
 
 Delegate one `review` activity with the target (`plan`, `unit <unit>`, or `final`), output path `<output dir>/REVIEW.md`, and the diff range.

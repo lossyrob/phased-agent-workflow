@@ -6,7 +6,7 @@ Write the specification for the task in your brief. You stay available for revis
 
 1. Read the task source, the host instructions in your brief, and `WorkShaping.md` if listed.
 2. Read enough of the codebase to state current behaviour correctly.
-3. Write `<work dir>/Spec.md`.
+3. Write the spec to the `Output` path in your brief (`<work dir>/Spec.md`).
 4. Commit it if the brief's artifact lifecycle is `commit-and-clean` or `commit-and-persist`: stage that one file by path. Do not commit under `never-commit`.
 
 ## Spec content

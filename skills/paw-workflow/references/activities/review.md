@@ -18,7 +18,7 @@ Run `git diff <base>...<target>` from the brief, and read the task source and th
 
 - **Correctness**: does the change do what the task asks? Logic errors, edge cases, error handling.
 - **Plan coverage**: compare each unit's Changes and Tests with the repository. A promised deliverable that is missing or empty is at least `should-fix`.
-- **Tests**: do the tests exercise the new behaviour? Run the project's test and lint commands and report the result.
+- **Tests**: do the tests exercise the new behaviour? If your brief lists validation that passed on the commit you are reviewing, report it as reused and do not run it again. Run a command yourself when the brief lists none for that commit, or to check a specific concern.
 - **Consistency**: does the change follow the codebase's patterns and the host instructions?
 - **Scope**: does the diff contain changes unrelated to the task, including files that belong to the user's uncommitted work?
 
@@ -28,7 +28,7 @@ As `final`, limited to the diff range in your brief and to that unit's Changes a
 
 ## Target: synthesis
 
-Read the per-model review files listed in your brief. Do not review the code again. Merge findings that point at the same location and issue; keep each finding's highest severity; note which reviewers raised it. Drop findings you can show are wrong, with the reason under `## Dismissed`.
+Read the per-model review files listed in your brief. Do not run a new review. Merge findings that point at the same location and issue, and note which reviewers raised each. Where reviewers disagree on a finding or its severity, read the cited code or plan and set the severity it supports, with the reason; otherwise keep the highest. Drop findings you can show are wrong, with the reason under `## Dismissed`.
 
 ## Target: recheck
 
@@ -43,7 +43,7 @@ Write the file at the output path in your brief:
 
 **Verdict**: pass | changes-required
 **Reviewed**: <artifact path or diff range>
-**Validation**: <commands run and results>
+**Validation**: <commands and results; mark each as run or reused from the brief>
 
 ## Findings
 

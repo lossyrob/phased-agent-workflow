@@ -98,7 +98,7 @@ A file without a `## Configuration` block was written by PAW v1. PAW converts it
 
 The host adds one `implement:<unit>` todo per unit. A unit is accepted when every deliverable it names exists in the repository and its validation passes. Related work noticed during implementation becomes a candidate todo; if it is deferred, the reason is recorded in the plan.
 
-v1 work items may have `ImplementationPlan.md` with `## Phase N:` sections, or `Plan.md` from v1 PAW Lite. PAW uses them as they are.
+v1 work items may have `ImplementationPlan.md` with `## Phase N:` sections, or `Plan.md` from v1 PAW Lite. PAW uses the content as it is; when you continue a Lite item it renames `Plan.md` to `ImplementationPlan.md`.
 
 ### Docs.md
 

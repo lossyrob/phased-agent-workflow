@@ -40,6 +40,7 @@ PAW v2's behavioural tests run on GitHub Copilot CLI 1.0.108 only. The rest is u
 - **VS Code and Claude Code**: behaviour is taken from their documentation; no PAW v2 run has been made on either. In VS Code's Local harness, subagents cannot receive follow-up messages (revisions go to a new subagent with the full revision packet), nested subagents are off by default, and the todo list has no dependencies. Multi-model and society-of-thought reviews have not been run in VS Code.
 - **Context compaction**: whether the Copilot CLI todo store survives compaction is not tested (the test SDK cannot force compaction), nor is rebuilding the graph within the same session.
 - **Untested paths**: stopping when a worktree cannot be proven mid-run; declining a rewind preview; PAW Review treating a pending review as terminal; parallel subagents with per-call models in VS Code; running the integration tests against Claude Code.
+- **Model portability**: not established. The tests leave the host model to the runtime's default and have not been run with other host models (for example GPT-6.1 Sol or GPT-6 Astra); the multi-model suites check that reviewers and planners are dispatched to the configured models, not how those models behave as host. Test runs now record the requested and reported models with each result.
 - **Pull requests in tests** are created through a stub `gh`, so the tests do not exercise a real `gh pr create`.
 - **Final PR platform**: the final PR procedure uses the GitHub CLI (`gh`). Opening the final PR on Azure DevOps is not covered.
 

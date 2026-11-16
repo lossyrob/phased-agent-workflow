@@ -43,21 +43,21 @@ Create one todo per row whose condition holds, with the listed dependencies, in 
 | `specify` | `spec: on` | last of the above | Accepted `Spec.md`, committed per lifecycle |
 | `research` | `research: dedicated` | last of the above | `CodeResearch.md`, committed per lifecycle |
 | `plan` | always | last of the above | Accepted `ImplementationPlan.md`, committed per lifecycle |
-| `plan-review` | `plan_review.mode` not `off` | `plan` | Provider's output in `reviews/planning/`; findings resolved |
+| `plan-review` | `plan_review.mode` not `off` | `plan` | Provider's evidence files in `reviews/planning/` |
 | `plan-checkpoint` | `plan_checkpoint: on` | last of the above | User accepted the plan |
 | `expand-plan` | always | last of the above | `implement:*` todos exist for every plan unit |
-| `final-review` | `final_review.mode` not `off` | `expand-plan` | Provider's output in `reviews/`; findings resolved |
+| `final-review` | `final_review.mode` not `off` | `expand-plan` | Provider's evidence files in `reviews/` |
 | `final-pr` | always | `final-review`, else `expand-plan` | PR URL from live state |
 
 Write the configured provider block into each review todo's description.
 
 **`shape`**: load the `paw-work-shaping` skill and run it here, with the user; it writes `WorkShaping.md` in the work directory.
 
-**`expand-plan`**: when the plan is accepted, add `implement:<unit>` for each phase or work item with the dependencies the plan states, and make `final-review` (or `final-pr`) depend on all of them. With `phase_review: on`, add `review:<unit>` after each.
+**`expand-plan`**: when the plan is accepted, add `implement:<unit>` for each phase or work item with the dependencies the plan states, and make `final-review` (or `final-pr`) depend on all of them. With `phase_review: on`, add `review:<unit>` blocked by `implement:<unit>`; the units that depend on that unit, and `final-review` (or `final-pr`), wait on `review:<unit>`.
 
 **During the run**:
 
-- Review returns findings → add `revise:<target>` blocked by that review; the reviewed todo's successor waits on it.
+- Review returns `must-fix`, `should-fix` or `needs-decision` findings → close the review todo on its evidence files, add `revise:<target>` blocked by it, and make every todo the review blocks wait on `revise:<target>` too. Close `revise:<target>` when the findings are resolved as `references/review-providers.md` says, re-review included.
 - Return lists `candidates` → add `candidate:<slug>` and make `final-pr` depend on it. Resolve each by implementing it or by recording in the plan why it is deferred.
 - Return is `blocked` or `needs-decision` → the todo stays open. Resolve it from the task, the plan, and the codebase if you can; ask the user only for a real decision.
 - User asks to go back or to change accepted work (spec, plan, an implemented unit) → follow `references/procedures/rewind.md` before changing anything.
@@ -73,9 +73,10 @@ Activity: <specify | research | plan | implement | review>
 Brief file: <absolute path to references/activities/<activity>.md> — read it first and follow it.
 Intent: <what the task is for>
 Task source: <issue link or the prompt text>
-Work context: work dir <path>, execution checkout <path>, target branch <branch>, base branch <branch>
+Work context: work dir <path>, execution checkout <path>, target branch <branch>, base branch <branch>, artifact lifecycle <commit-and-clean | commit-and-persist | never-commit>
 Host instructions: <project and user rules that apply, verbatim>
 Inputs: <artifact paths to read>
+Output: <path of the artifact or review file to write; omit for implement>
 Constraints: <scope limits, decisions already made, what must not change>
 Done when: <observable criteria>
 Limits: work and commit only in the execution checkout, staging explicit file paths only; never `git add .`/`-A`/`commit -a`; never rewrite a commit (`--amend`, `rebase`, `reset`) — fix with a new commit; leave these uncommitted user files untouched: <list>; do not push, open PRs, change artifact tracking, edit todos, or load the paw-workflow skill.
@@ -84,7 +85,7 @@ Return: the return block defined in the brief file.
 
 Send every revision of an artifact to the subagent that wrote it (Copilot CLI: `write_agent`), never to a new one. Only if your runtime has no follow-up, send the revision packet to a new subagent.
 
-With two or more `planning.models`, start one plan subagent per model with that `model`, each writing `ImplementationPlan-<model>.md`; then send the first a follow-up to merge them into `ImplementationPlan.md`, and keep it for revisions.
+Pass each `planning.models` entry as the `model` of its plan subagent, also when there is only one. One model: `Output` is `ImplementationPlan.md`. Two or more: start one plan subagent per model, each with `Output` `ImplementationPlan-<model>.md`; then send the first a follow-up to merge them into `ImplementationPlan.md`, and keep it for revisions.
 
 Pass `implementation.model` as the `model` of each `implement` subagent. Run `implement:*` units one at a time unless the plan marks units as independent and `implementation.parallel` is `auto`; then run those in parallel.
 

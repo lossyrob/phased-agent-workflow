@@ -6,7 +6,7 @@ Produce the implementation plan for the task in your brief. You stay available f
 
 1. Read the task source, the host instructions in your brief, and every input listed (`WorkShaping.md`, `Spec.md`, `CodeResearch.md`).
 2. Research the codebase yourself: the code the change touches, its tests, conventions, and the commands that build, lint, and test the project. With `CodeResearch.md`, research only what it does not cover. Use parallel read-only subagents only for clearly independent areas.
-3. Write `<work dir>/ImplementationPlan.md`.
+3. Write the plan to the `Output` path in your brief, and to no other plan file.
 4. Commit the plan if the brief's artifact lifecycle is `commit-and-clean` or `commit-and-persist`: stage that one file by path. Do not commit under `never-commit`.
 
 ## Plan content
@@ -56,7 +56,7 @@ status: complete | blocked | needs-decision | failed
 activity: plan
 summary: <three to six sentences>
 artifacts:
-  - path: <work dir>/ImplementationPlan.md
+  - path: <the Output path>
 commits:
   - <sha> <subject>
 validation:

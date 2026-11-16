@@ -32,7 +32,7 @@ Start from the defaults in `configuration.md`, set `shaping: off`, then apply:
 
 ## Artifacts
 
-- The plan is `ImplementationPlan.md`, or `Plan.md` from v1 PAW Lite. Its units are its `## Phase N:` sections (or work items). Do not rename or rewrite it.
+- The plan is `ImplementationPlan.md`. v1 PAW Lite wrote `Plan.md`: rename it to `ImplementationPlan.md` (`git mv` if tracked, else `mv`), in the conversion commit when tracked. Do not rewrite its content. Its units are its `## Phase N:` sections (or work items).
 - `## Phase Candidates` items still `- [ ]` become `candidate:<slug>` todos.
 
 ## Stop and ask

@@ -12,8 +12,8 @@ Read-only unless the user explicitly asks you to post an update. Never push, mer
 For a work item `.paw/work/<work-id>/` (in this checkout, on another branch via `git log --all`, or in a worktree via `git worktree list`):
 
 - Configuration: `WorkflowContext.md`. A file without a `## Configuration` block is from PAW v1; report its fields as written and say that continuing it maps them to the current configuration.
-- Artifacts present: `WorkShaping.md`, `Spec.md`, `CodeResearch.md`, `ImplementationPlan.md` (v1 Lite: `Plan.md`), review output under `reviews/` and `reviews/planning/`.
-- Plan units: the units or phases `ImplementationPlan.md` lists, and which ones commits on the target branch deliver. Count them from the plan; never assume.
+- Artifacts present: `WorkShaping.md`, `Spec.md`, `CodeResearch.md`, `ImplementationPlan.md` (v1 Lite: `Plan.md`, renamed when the item is continued), review output under `reviews/` and `reviews/planning/`.
+- Plan units: the units or phases the plan lists, and which ones commits on the target branch deliver. Count them from the plan; never assume.
 - Git: current branch, target branch, uncommitted changes, commits ahead of or behind the remote.
 - PR: `gh pr list --head <target-branch>`; state, checks, unresolved review comments.
 - Todos: if this session's todo store holds the work item's todos, report the open ones.
@@ -24,7 +24,7 @@ When asked which work items exist, list every `.paw/work/*/WorkflowContext.md` w
 
 ## Presets
 
-Built-in: `lite` (inline research, one implementation unit, single-model reviews), `standard` (default: single-model plan review, multi-model final review), `thorough` (spec, dedicated research, multi-model planning, society-of-thought reviews, phase review). Old names map: `quick`, `paw-lite` → `lite`; `auto`, `team` → `standard`; `auto-full`, `shaping-full` → `thorough`.
+Built-in: `lite` (inline research, one implementation unit, single-model reviews), `standard` (default: single-model plan review, multi-model final review), `thorough` (spec, dedicated research, multi-model planning, society-of-thought reviews, phase review). Old names map: `quick`, `paw-lite` → `lite`; `auto` → `standard`; `team` → `standard` (one final PR; PR-per-phase review was removed); `auto-full` → `thorough`; `shaping-full` → `thorough` with `shaping: on`.
 
 User presets: `~/.paw/presets/*.yaml`; show name, description, `extends`, and `default: true`. A user preset overrides a built-in one of the same name.
 

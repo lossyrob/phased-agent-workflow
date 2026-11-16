@@ -19,7 +19,7 @@ Mark a todo done only with its evidence present now:
 |------|----------|
 | `setup` | `WorkflowContext.md`; target branch exists |
 | `shape`, `specify`, `research`, `plan` | Its artifact exists, without placeholders, committed per lifecycle |
-| `plan-review`, `final-review`, `review:<unit>` | Provider's evidence files in the output dir |
+| `plan-review`, `final-review`, `review:<unit>` | Provider's evidence files in the output dir. Then read the newest one: if a `must-fix` or `should-fix` is not fixed in the current plan or code, or a `must-fix` was fixed without the re-review `references/review-providers.md` requires, add `revise:<target>` as SKILL.md describes |
 | `plan-checkpoint` | Implementation commits exist after the plan, or the user accepts now |
 | `implement:<unit>` | Commits on the target branch deliver every deliverable the plan names for the unit, and its validation passes now |
 | `final-pr` | `gh pr list --head <target-branch>` shows an open PR; finish it through the final PR procedure |

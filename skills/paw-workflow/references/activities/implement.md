@@ -37,6 +37,7 @@ commits:
 validation:
   - command: <command>
     result: pass | fail
+    commit: <the commit holding the code it passed on>
 deliverables:
   - <path>: <created | modified>
 deviations: [<where the work departed from the plan, and why>]

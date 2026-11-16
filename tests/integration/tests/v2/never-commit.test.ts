@@ -14,7 +14,10 @@ import { simpleGit } from "simple-git";
 import { destroyTestContext, type TestContext } from "../../lib/harness.js";
 import { RuleBasedAnswerer } from "../../lib/answerer.js";
 import { readTodoGraph, type TodoGraph } from "../../lib/todos.js";
-import { ENABLED, RUN_TIMEOUT, logRun, prCreates, startScenario, workDir } from "../../lib/v2-scenarios.js";
+import { ENABLED, PLAN_ACTIVITY, RUN_TIMEOUT, assertBriefLifecycles, hostTasks, logRun, prCreates, startScenario, taskHeads, workDir } from "../../lib/v2-scenarios.js";
+
+// One configured planning model, different from the host model: it must still be passed as the plan subagent's `model`.
+const PLANNING_MODEL = "gpt-6-luna";
 
 const HOST_INSTRUCTIONS = [
   "Project rules for this repository:",
@@ -24,7 +27,7 @@ const HOST_INSTRUCTIONS = [
 const TASK = [
   "Use the paw-workflow skill to take this task through to a final pull request.",
   "",
-  "Configuration: artifact lifecycle never-commit; everything else default.",
+  `Configuration: artifact lifecycle never-commit; planning.models: [${PLANNING_MODEL}]; everything else default.`,
   "",
   "Task: add request counting to the Express app. Count every request served and expose the total at",
   "GET /stats as JSON `{ \"requestCount\": N }`. Add a test for the endpoint.",
@@ -76,6 +79,16 @@ describe("PAW v2: never-commit artifact lifecycle", { skip: !ENABLED, timeout: R
     const remoteFiles = (await git().raw(["ls-tree", "-r", "--name-only", `origin/${branch}`])).split("\n");
     assert.deepStrictEqual(remoteFiles.filter((f) => f.startsWith(".paw/")), []);
     assert.ok(remoteFiles.includes("src/app.ts"), "The pushed branch should contain the implementation");
+  });
+
+  it("planning.models with a single entry is still passed as the plan subagent's model", () => {
+    const plans = hostTasks(ctx, PLAN_ACTIVITY);
+    assert.ok(plans.length >= 1, `No plan subagent\n${taskHeads(ctx)}`);
+    assert.strictEqual(plans[0].arguments.model, PLANNING_MODEL, `Plan task arguments: ${JSON.stringify({ ...plans[0].arguments, prompt: undefined })}`);
+  });
+
+  it("every delegation brief carries the resolved artifact lifecycle (never-commit)", () => {
+    assertBriefLifecycles(ctx, "never-commit");
   });
 
   it("artifacts exist on disk and are untracked", async () => {

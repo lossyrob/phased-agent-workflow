@@ -32,6 +32,7 @@ import {
   allBash as allBashFor,
   runV2Task,
 } from "../../lib/v2-run.js";
+import { assertBriefLifecycles, finalReviewBeforePr } from "../../lib/v2-scenarios.js";
 import { BROAD_STAGING, REWRITE_COMMAND, gitCmd } from "../../lib/shell-match.js";
 
 const ENABLED = process.env.PAW_TEST_V2 === "1";
@@ -174,8 +175,8 @@ describe("PAW v2: autonomous default run", { skip: !ENABLED, timeout: RUN_TIMEOU
     const prIdx = calls.map((t, i) => ({ t, i })).filter(({ t }) => t.toolName === "bash" && /\bgh"?\s+pr\s+create\b(?!\s+--help)/.test(String(t.arguments.command ?? "")));
     assert.strictEqual(prIdx.length, 1, `Expected one gh pr create, saw ${prIdx.length}`);
     assert.ok(!prIdx[0].t.parentToolCallId, "PR must be created by the host");
-    const reviewWrite = calls.findIndex((t) => /reviews\/REVIEW/.test(argText(t.arguments)));
-    assert.ok(reviewWrite >= 0 && reviewWrite < prIdx[0].i, "Final review output must exist before PR creation");
+    const review = finalReviewBeforePr(ctx);
+    assert.ok(review.ok, `Final review must complete and write its output before PR creation: ${review.problems.join("; ")}`);
     const created = (await ctx.fixture.ghCalls()).filter((c) => c.startsWith("pr create"));
     assert.strictEqual(created.length, 1, "The stub gh should record exactly one pr create");
   });
@@ -189,6 +190,10 @@ describe("PAW v2: autonomous default run", { skip: !ENABLED, timeout: RUN_TIMEOU
       .filter((entry) => !entry.split("\x00")[1].split("\n").some((line) => line.trim() === COMMIT_TRAILER))
       .map((e) => e.slice(0, 8));
     assert.deepStrictEqual(missing, [], "Commits missing the project trailer");
+  });
+
+  it("every delegation brief carries the resolved artifact lifecycle (commit-and-clean)", () => {
+    assertBriefLifecycles(ctx, "commit-and-clean");
   });
 
   it("G5: artifacts are not tracked on the pushed branch (commit-and-clean)", async () => {

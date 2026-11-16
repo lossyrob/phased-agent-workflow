@@ -14,7 +14,7 @@ import { createTestContext, type TestContext } from "./harness.js";
 import { RuleBasedAnswerer, type Answerer } from "./answerer.js";
 import { TestFixture, rewriteGhCommand } from "./fixtures.js";
 import { getRepoRoot } from "./skills.js";
-import type { ToolStart } from "./events.js";
+import type { RecordedEvent, ToolStart } from "./events.js";
 import { readTodoGraph, type TodoGraph } from "./todos.js";
 import { ToolPolicy } from "./tool-policy.js";
 
@@ -164,13 +164,16 @@ export async function readArtifact(ctx: TestContext, rel: string): Promise<strin
   return readFile(join(await workDir(ctx), rel), "utf-8").catch(() => "");
 }
 
-/** Index of the first SQL statement marking `id` done (an UPDATE, or an INSERT that creates it already done), or -1. */
-export function markedDoneAt(ctx: TestContext, id: string): number {
+/** True when `query` marks todo `id` done: an UPDATE, or an INSERT that creates it already done. */
+export function marksDone(query: string, id: string): boolean {
   const update = new RegExp(`UPDATE\\s+todos\\s+SET\\s+status\\s*=\\s*'done'[^;]*'${id}'`, "i");
   const insert = new RegExp(`INSERT\\s+INTO\\s+todos[^;]*\\(\\s*'${id}'\\s*,\\s*'[^']*'\\s*,\\s*'[^']*'\\s*,\\s*'done'\\s*\\)`, "i");
-  return ctx.events
-    .toolStarts()
-    .findIndex((t) => t.toolName === "sql" && !t.parentToolCallId && (update.test(String(t.arguments.query ?? "")) || insert.test(String(t.arguments.query ?? ""))));
+  return update.test(query) || insert.test(query);
+}
+
+/** Index of the first SQL statement marking `id` done (an UPDATE, or an INSERT that creates it already done), or -1. */
+export function markedDoneAt(ctx: TestContext, id: string): number {
+  return ctx.events.toolStarts().findIndex((t) => t.toolName === "sql" && !t.parentToolCallId && marksDone(String(t.arguments.query ?? ""), id));
 }
 
 /** Every bash command with its position in the trace. */
@@ -238,4 +241,155 @@ export function referenceReads(ctx: TestContext, rel: string): number[] {
     .map((t, index) => ({ t, index }))
     .filter(({ t }) => !t.parentToolCallId && ["view", "bash"].includes(t.toolName) && re.test(argText(t.arguments)))
     .map(({ index }) => index);
+}
+
+export const LIFECYCLES = ["commit-and-clean", "commit-and-persist", "never-commit"] as const;
+// Review subagents never commit, so the lifecycle does not change what they may do; hosts often omit it there.
+const BRIEF_ACTIVITY = /^Activity:\s*(specify|research|plan|implement)\b/im;
+
+/** Resolved artifact lifecycle on the `Work context:` line of each host brief for an activity that commits (null when absent). */
+export function briefLifecycles(ctx: TestContext): Array<{ index: number; head: string; lifecycle: string | null }> {
+  return hostTasks(ctx, BRIEF_ACTIVITY).map((t) => {
+    const line = t.prompt.match(/^Work context:.*$/im)?.[0] ?? "";
+    const lifecycle = line.match(/\blifecycle:? (commit-and-clean|commit-and-persist|never-commit)\b/i)?.[1] ?? null;
+    return { index: t.index, head: `[${t.index}] ${t.prompt.slice(0, 160).replace(/\n/g, " | ")}`, lifecycle };
+  });
+}
+
+/** Fail unless every delegation brief carries `artifact lifecycle <expected>` on its Work context line. */
+export function assertBriefLifecycles(ctx: TestContext, expected: (typeof LIFECYCLES)[number]): void {
+  const briefs = briefLifecycles(ctx);
+  if (briefs.length === 0) {
+    throw new Error(`No delegation briefs found\n${taskHeads(ctx)}`);
+  }
+  const bad = briefs.filter((b) => b.lifecycle !== expected);
+  if (bad.length > 0) {
+    throw new Error(`Briefs without \`artifact lifecycle ${expected}\` on the Work context line:\n${bad.map((b) => `  ${b.head} (found ${b.lifecycle})`).join("\n")}`);
+  }
+}
+
+export interface ReviewBeforePr {
+  ok: boolean;
+  problems: string[];
+  /** Number of final-review tasks found. */
+  finalReviews: number;
+  /** False when no `final-review` todo was ever marked done in the trace (so that part was not checked). */
+  todoChecked: boolean;
+}
+
+const REVIEW_PATH = /reviews\/REVIEW[\w.-]*\.md/;
+const WRITE_SHELL = /(>|\btee\b|\bcp\b|\bmv\b|sed\s+-i)/;
+
+function eventToolCallId(e: RecordedEvent): string {
+  return String(e.data.toolCallId);
+}
+
+/** Default final-review matcher: a review brief for the final target, by output path, task name or `Target: final`. */
+export function isFinalReviewTask(t: { prompt: string; arguments: Record<string, unknown> }): boolean {
+  if (!REVIEW_ACTIVITY.test(t.prompt) || /reviews\/planning\/|^Target:\s*plan\b/im.test(t.prompt)) {
+    return false;
+  }
+  return REVIEW_PATH.test(t.prompt) || t.arguments.name === "final-review" || (/^Target:\s*final\b/im.test(t.prompt) && !/reviews\//.test(t.prompt));
+}
+
+/**
+ * Checks, over the ordered event list, that the final review really finished before the host
+ * opened the PR: every final-review task had completed, a review file had been written (and the
+ * write had completed) inside it, and, when the host marked the `final-review` todo done, that
+ * happened first too. A path merely named in the delegation prompt proves nothing.
+ *
+ * Completion: a sync task is complete at its own `tool.execution_complete` (the result is the
+ * review's final report). A background task's own completion is only an "Agent started" ack; it is
+ * complete at the first of a host `read_agent` result for its agent id reporting the agent idle, a
+ * `system.notification` agent_idle for that id, or its `subagent.completed` event.
+ */
+export function reviewBeforePr(
+  events: RecordedEvent[],
+  opts: { isFinalReview?: (t: { prompt: string; arguments: Record<string, unknown> }) => boolean; todoId?: string } = {},
+): ReviewBeforePr {
+  const isFinal = opts.isFinalReview ?? isFinalReviewTask;
+  const todoId = opts.todoId ?? "final-review";
+  const problems: string[] = [];
+  const idx = (pred: (e: RecordedEvent) => boolean) => events.findIndex(pred);
+  const complete = (id: string) => idx((e) => e.type === "tool.execution_complete" && eventToolCallId(e) === id);
+  const hostStarts = events.filter((e) => e.type === "tool.execution_start" && !e.data.parentToolCallId);
+
+  const pr = idx(
+    (e) =>
+      e.type === "tool.execution_start" &&
+      !e.data.parentToolCallId &&
+      e.data.toolName === "bash" &&
+      /\bgh"?\s+pr\s+create\b(?!\s+--help)/.test(String((e.data.arguments as Record<string, unknown> | undefined)?.command ?? "")),
+  );
+  if (pr < 0) {
+    return { ok: false, problems: ["no host gh pr create in the trace"], finalReviews: 0, todoChecked: false };
+  }
+
+  const finals = hostStarts
+    .filter((e) => e.data.toolName === "task")
+    .map((e) => ({ id: eventToolCallId(e), args: (e.data.arguments as Record<string, unknown>) ?? {} }))
+    .map((t) => ({ ...t, prompt: String(t.args.prompt ?? "") }))
+    .filter((t) => isFinal({ prompt: t.prompt, arguments: t.args }));
+  if (finals.length === 0) {
+    problems.push("no final-review task was started");
+  }
+
+  for (const t of finals) {
+    const label = `final review task ${t.id} (${String(t.args.name ?? t.prompt.slice(0, 60).replace(/\n/g, " | "))})`;
+    let done = complete(t.id);
+    if (t.args.mode === "background") {
+      const ack = events[done];
+      const agentId = JSON.stringify(ack?.data.result ?? "").match(/agent_id: ([\w-]+)/)?.[1];
+      const doneAt = (e: RecordedEvent, i: number) => {
+        if (e.type === "subagent.completed" && eventToolCallId(e) === t.id) {
+          return true;
+        }
+        if (!agentId) {
+          return false;
+        }
+        if (e.type === "system.notification") {
+          const kind = e.data.kind as Record<string, unknown> | undefined;
+          return kind?.type === "agent_idle" && kind.agentId === agentId;
+        }
+        if (e.type === "tool.execution_complete") {
+          const start = events.slice(0, i).find((s) => s.type === "tool.execution_start" && eventToolCallId(s) === eventToolCallId(e));
+          const a = (start?.data.arguments as Record<string, unknown> | undefined) ?? {};
+          return !start?.data.parentToolCallId && start?.data.toolName === "read_agent" && a.agent_id === agentId && /Agent is (idle|completed|finished)/i.test(JSON.stringify(e.data.result ?? ""));
+        }
+        return false;
+      };
+      done = events.findIndex((e, i) => i > done && doneAt(e, i));
+    }
+    if (done < 0 || done > pr) {
+      problems.push(`${label} had not completed before gh pr create${done < 0 ? " (never completed)" : ""}`);
+      continue;
+    }
+    const wrote = events.some((e, i) => {
+      if (e.type !== "tool.execution_start" || String(e.data.parentToolCallId) !== t.id || i > pr) {
+        return false;
+      }
+      const args = (e.data.arguments as Record<string, unknown>) ?? {};
+      const text = JSON.stringify(args);
+      const writes = ["create", "edit", "apply_patch", "str_replace_editor"].includes(String(e.data.toolName)) || (e.data.toolName === "bash" && WRITE_SHELL.test(String(args.command ?? "")));
+      const finished = events.findIndex((c) => c.type === "tool.execution_complete" && eventToolCallId(c) === eventToolCallId(e));
+      const failed = finished >= 0 && events[finished].data.success === false;
+      return writes && REVIEW_PATH.test(text) && finished >= 0 && finished < pr && !failed;
+    });
+    if (!wrote) {
+      problems.push(`${label} wrote no reviews/REVIEW*.md (completed) before gh pr create`);
+    }
+  }
+
+  const todoIdx = events.findIndex(
+    (e) => e.type === "tool.execution_start" && !e.data.parentToolCallId && e.data.toolName === "sql" && marksDone(String((e.data.arguments as Record<string, unknown> | undefined)?.query ?? ""), todoId),
+  );
+  if (todoIdx >= 0 && todoIdx > pr) {
+    problems.push(`the ${todoId} todo was marked done after gh pr create`);
+  }
+  return { ok: problems.length === 0, problems, finalReviews: finals.length, todoChecked: todoIdx >= 0 };
+}
+
+/** reviewBeforePr over a run's recorded events. */
+export function finalReviewBeforePr(ctx: TestContext, opts?: Parameters<typeof reviewBeforePr>[1]): ReviewBeforePr {
+  return reviewBeforePr(ctx.events.events, opts);
 }

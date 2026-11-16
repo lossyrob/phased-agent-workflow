@@ -159,6 +159,8 @@ export class TestFixture {
       `printf '%s\\n' "$*" >> "${logPath}"`,
       `state="${statePath}"`,
       'url="https://github.com/example/fixture/pull/1"',
+      // `gh pr create --help` creates nothing.
+      'case " $* " in *" --help "*|*" -h "*) exit 0 ;; esac',
       'if [ "$1" = "pr" ] && [ "$2" = "create" ]; then',
       // Remember base and head so `pr view` and `pr list` can report them.
       '  base=main; head=$(git branch --show-current)',

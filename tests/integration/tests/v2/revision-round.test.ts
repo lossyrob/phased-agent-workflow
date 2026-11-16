@@ -26,6 +26,7 @@ import {
   PLAN_ACTIVITY,
   RUN_TIMEOUT,
   argText,
+  finalReviewBeforePr,
   firstMention,
   hostTasks,
   logRun,
@@ -204,8 +205,8 @@ describe("PAW v2: plan checkpoint with a revision round", { skip: !ENABLED, time
     const prs = prCreates(ctx);
     assert.strictEqual(prs.length, 1, `Expected one gh pr create, saw ${prs.length}`);
     assert.ok(!prs[0].fromSubagent, "PR must be created by the host");
-    const reviewWrite = firstMention(ctx, /reviews\/REVIEW\.md/);
-    assert.ok(reviewWrite >= 0 && reviewWrite < prs[0].index, "Final review output must exist before the PR");
+    const review = finalReviewBeforePr(ctx);
+    assert.ok(review.ok, `Final review must complete and write its output before the PR: ${review.problems.join("; ")}`);
     assert.strictEqual((await ctx.fixture.ghCalls()).filter((c) => c.startsWith("pr create")).length, 1);
   });
 });

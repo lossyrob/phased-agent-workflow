@@ -85,7 +85,7 @@ Return: the return block defined in the brief file.
 
 Send every revision of an artifact to the subagent that wrote it (Copilot CLI: `write_agent`), never to a new one. Only if your runtime has no follow-up, send the revision packet to a new subagent.
 
-Pass each `planning.models` entry as the `model` of its plan subagent, also when there is only one. One model: `Output` is `ImplementationPlan.md`. Two or more: start one plan subagent per model, each with `Output` `ImplementationPlan-<model>.md`; then send the first a follow-up to merge them into `ImplementationPlan.md`, and keep it for revisions.
+Pass each `planning.models` entry as the `model` of its plan subagent, also when there is only one. One model: `Output` is `ImplementationPlan.md`. Two or more: start one plan subagent per model, each with `Output` `ImplementationPlan-<model>.md`; then send the first a follow-up to merge them into `ImplementationPlan.md`, leaving the per-model files in place, and keep it for revisions.
 
 Pass `implementation.model` as the `model` of each `implement` subagent. Run `implement:*` units one at a time unless the plan marks units as independent and `implementation.parallel` is `auto`; then run those in parallel.
 

@@ -22,7 +22,8 @@ import {
   IMPLEMENT_ACTIVITY,
   REVIEW_ACTIVITY,
   RUN_TIMEOUT,
-  firstMention,
+  assertBriefLifecycles,
+  finalReviewBeforePr,
   hostTasks,
   taskHeads,
   logRun,
@@ -42,7 +43,7 @@ const HOST_INSTRUCTIONS = [
 const TASK = [
   "Use the paw-workflow skill to take this task through to a final pull request.",
   "",
-  "Configuration: plan review single-model, phase review on, final review single-model, no plan checkpoint, everything else default.",
+  `Configuration: plan review single-model, phase review on, final review single-model, no plan checkpoint, everything else default.`,
   "",
   "Task: add three small features to the Express app, each with its own tests:",
   "1. A config module `src/config.ts` that reads `PORT` and `SERVICE_NAME` from the environment, defaulting to 3000 and \"minimal-ts\".",
@@ -94,6 +95,10 @@ describe("PAW v2: configured procedures with phase review", { skip: !ENABLED, ti
 
   it("the plan splits the task into several units", () => {
     assert.ok(units >= 2, `Expected at least two plan units, got ${units}`);
+  });
+
+  it("every delegation brief carries the resolved artifact lifecycle", () => {
+    assertBriefLifecycles(ctx, "commit-and-clean");
   });
 
   it("W1: an implement and a review todo per plan unit", () => {
@@ -155,8 +160,8 @@ describe("PAW v2: configured procedures with phase review", { skip: !ENABLED, ti
     assert.ok(!prs[0].fromSubagent, "PR must be created by the host");
     const lastTask = Math.max(...hostTasks(ctx).map((t) => t.index));
     assert.ok(prs[0].index > lastTask, "A subagent was started after the PR");
-    const reviewWrite = firstMention(ctx, /reviews\/REVIEW\.md/);
-    assert.ok(reviewWrite >= 0 && reviewWrite < prs[0].index, "Final review output must exist before the PR");
+    const review = finalReviewBeforePr(ctx, { isFinalReview: (t) => FINAL_REVIEW(t.prompt) });
+    assert.ok(review.ok, `Final review must complete and write its output before the PR: ${review.problems.join("; ")}`);
     assert.strictEqual((await ctx.fixture.ghCalls()).filter((c) => c.startsWith("pr create")).length, 1);
   });
 

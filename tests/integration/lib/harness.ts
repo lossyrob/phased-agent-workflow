@@ -4,7 +4,8 @@ import { TestFixture } from "./fixtures.js";
 import { ToolCallLog } from "./trace.js";
 import { ToolPolicy } from "./tool-policy.js";
 import type { Answerer } from "./answerer.js";
-import { SessionEventLog } from "./events.js";
+import { SessionEventLog, readSkillRevision } from "./events.js";
+import { getRepoRoot } from "./skills.js";
 
 const DEBUG = !!process.env.PAW_TEST_DEBUG;
 const KEEP_WORKSPACE = !!process.env.PAW_TEST_KEEP_WORKSPACE;
@@ -277,6 +278,12 @@ export async function createTestContext(opts: {
     }
 
     const events = new SessionEventLog();
+    events.meta = {
+      runId: session.sessionId,
+      requestedHostModel: model ?? null,
+      cliPath: cliPath ?? null,
+      skillRevision: readSkillRevision(getRepoRoot()),
+    };
     session.on((event) => events.record(event));
 
     return { client, session, fixture, toolLog, events, answerer: opts.answerer, timeout: TIMEOUT, workingDirectory };
